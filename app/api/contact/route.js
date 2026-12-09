@@ -1,6 +1,14 @@
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
 import { buildEnquiryEmail, buildEnquiryText } from "@/lib/emailTemplate";
+import {
+  MAX_COMPANY,
+  MAX_EMAIL,
+  MAX_MSG,
+  MAX_NAME,
+  MAX_PHONE,
+  validateContactForm,
+} from "@/lib/contactValidation";
 
 // Resend's built-in test sender. Works without a domain, but only delivers
 // to the email address you signed up to Resend with.
@@ -23,8 +31,6 @@ function rateLimited(ip) {
 }
 
 /* ---------- Helpers ---------- */
-const emailRx = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 const oneLine = (s = "") => String(s).replace(/[\r\n]+/g, " ").trim();
 
 function getConfig() {
@@ -105,20 +111,25 @@ export async function POST(request) {
     // Honeypot: bots fill this hidden field. Pretend success, send nothing.
     if (body.website) return NextResponse.json({ ok: true });
 
-    const name = oneLine(body.name).slice(0, 100);
-    const email = oneLine(body.email).slice(0, 150);
-    const phone = oneLine(body.phone).slice(0, 40);
-    const company = oneLine(body.company).slice(0, 120);
+    const name = oneLine(body.name).slice(0, MAX_NAME);
+    const email = oneLine(body.email).slice(0, MAX_EMAIL);
+    const phone = oneLine(body.phone).slice(0, MAX_PHONE);
+    const company = oneLine(body.company).slice(0, MAX_COMPANY);
     const budget = oneLine(body.budget).slice(0, 60);
     const timeline = oneLine(body.timeline).slice(0, 60);
-    const message = String(body.message || "").trim().slice(0, 1500);
+    const message = String(body.message || "").trim().slice(0, MAX_MSG);
     const services = Array.isArray(body.services)
       ? body.services.map((s) => oneLine(s).slice(0, 60)).slice(0, 12)
       : [];
 
-    if (name.length < 2 || !emailRx.test(email) || message.length < 10) {
+    const validationErrors = validateContactForm(
+      { name, email, phone, company, budget, timeline, message },
+      services
+    );
+    if (Object.keys(validationErrors).length) {
+      const firstError = Object.values(validationErrors)[0];
       return NextResponse.json(
-        { error: "Please fill in your name, a valid email and your message." },
+        { error: firstError, errors: validationErrors },
         { status: 400 }
       );
     }

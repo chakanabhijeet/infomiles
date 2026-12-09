@@ -3,8 +3,15 @@ import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { contactData } from "@/lib/data";
 
-const MAX_MSG = 1500;
-const emailRx = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+import {
+  MAX_COMPANY,
+  MAX_EMAIL,
+  MAX_MSG,
+  MAX_NAME,
+  MAX_PHONE,
+  validateContactField,
+  validateContactForm,
+} from "@/lib/contactValidation";
 
 const initial = {
   name: "",
@@ -51,31 +58,34 @@ export default function ContactForm() {
   function onChange(e) {
     const { name, value } = e.target;
     setValues((v) => ({ ...v, [name]: value }));
-    if (errors[name]) setErrors((er) => ({ ...er, [name]: undefined }));
+    if (errors[name]) {
+      const err = validateContactField(name, value);
+      setErrors((er) => ({ ...er, [name]: err }));
+    }
+  }
+
+  function onBlur(e) {
+    const { name, value } = e.target;
+    const err = validateContactField(name, value);
+    setErrors((er) => ({ ...er, [name]: err }));
   }
 
   function toggleService(s) {
-    setSelected((cur) =>
-      cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s]
-    );
-  }
-
-  function validate() {
-    const er = {};
-    if (values.name.trim().length < 2) er.name = "Please enter your name.";
-    if (!emailRx.test(values.email.trim())) er.email = "Enter a valid email address.";
-    if (values.phone && values.phone.replace(/[^\d]/g, "").length < 7)
-      er.phone = "Enter a valid phone number or leave it empty.";
-    if (values.message.trim().length < 10)
-      er.message = "Please describe your project in at least 10 characters.";
-    return er;
+    setSelected((cur) => {
+      const next = cur.includes(s) ? cur.filter((x) => x !== s) : [...cur, s];
+      if (errors.services) {
+        const err = validateContactField("services", next);
+        setErrors((er) => ({ ...er, services: err }));
+      }
+      return next;
+    });
   }
 
   async function handleSubmit(e) {
     e.preventDefault();
     setServerError("");
 
-    const er = validate();
+    const er = validateContactForm(values, selected);
     setErrors(er);
     if (Object.keys(er).length) return;
 
@@ -89,6 +99,9 @@ export default function ContactForm() {
       const data = await res.json().catch(() => ({}));
 
       if (!res.ok) {
+        if (data.errors && typeof data.errors === "object") {
+          setErrors(data.errors);
+        }
         setServerError(data.error || "Something went wrong. Please try again.");
         setStatus("error");
         return;
@@ -164,8 +177,11 @@ export default function ContactForm() {
             name="name"
             value={values.name}
             onChange={onChange}
+            onBlur={onBlur}
+            maxLength={MAX_NAME}
             placeholder="Your name"
             autoComplete="name"
+            aria-invalid={Boolean(errors.name)}
             className={inputCls(errors.name)}
           />
         </Field>
@@ -175,29 +191,40 @@ export default function ContactForm() {
             type="email"
             value={values.email}
             onChange={onChange}
+            onBlur={onBlur}
+            maxLength={MAX_EMAIL}
             placeholder="you@company.com"
             autoComplete="email"
+            aria-invalid={Boolean(errors.email)}
             className={inputCls(errors.email)}
           />
         </Field>
-        <Field label="Phone" error={errors.phone}>
+        <Field label="Phone" required error={errors.phone}>
           <input
             name="phone"
+            type="tel"
+            inputMode="tel"
             value={values.phone}
             onChange={onChange}
-            placeholder="+91 ..."
+            onBlur={onBlur}
+            maxLength={MAX_PHONE}
+            placeholder="+91 98765 43210"
             autoComplete="tel"
+            aria-invalid={Boolean(errors.phone)}
             className={inputCls(errors.phone)}
           />
         </Field>
-        <Field label="Company">
+        <Field label="Company" error={errors.company}>
           <input
             name="company"
             value={values.company}
             onChange={onChange}
+            onBlur={onBlur}
+            maxLength={MAX_COMPANY}
             placeholder="Company or organisation"
             autoComplete="organization"
-            className={inputCls(false)}
+            aria-invalid={Boolean(errors.company)}
+            className={inputCls(errors.company)}
           />
         </Field>
       </div>
@@ -228,15 +255,18 @@ export default function ContactForm() {
             );
           })}
         </div>
+        {errors.services && <p className="mt-1.5 text-xs text-rose-600">{errors.services}</p>}
       </div>
 
       <div className="grid gap-5 sm:grid-cols-2">
-        <Field label="Budget">
+        <Field label="Budget" error={errors.budget}>
           <select
             name="budget"
             value={values.budget}
             onChange={onChange}
-            className={inputCls(false)}
+            onBlur={onBlur}
+            aria-invalid={Boolean(errors.budget)}
+            className={inputCls(errors.budget)}
           >
             <option value="">Select a range</option>
             {contactData.budgets.map((b) => (
@@ -244,12 +274,14 @@ export default function ContactForm() {
             ))}
           </select>
         </Field>
-        <Field label="Timeline">
+        <Field label="Timeline" error={errors.timeline}>
           <select
             name="timeline"
             value={values.timeline}
             onChange={onChange}
-            className={inputCls(false)}
+            onBlur={onBlur}
+            aria-invalid={Boolean(errors.timeline)}
+            className={inputCls(errors.timeline)}
           >
             <option value="">When do you need it?</option>
             {contactData.timelines.map((t) => (
@@ -266,8 +298,11 @@ export default function ContactForm() {
           onChange={(e) =>
             e.target.value.length <= MAX_MSG && onChange(e)
           }
+          onBlur={onBlur}
+          maxLength={MAX_MSG}
           rows={6}
           placeholder="Describe your idea, the problem you want to solve, or the machines and systems involved..."
+          aria-invalid={Boolean(errors.message)}
           className={inputCls(errors.message)}
         />
         <p className="mt-1 text-right text-xs text-slate-400">
